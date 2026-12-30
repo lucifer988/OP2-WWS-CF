@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# shellcheck disable=SC2034 # openrc-run reads the following service variables.
+description="OpenPPP2 CF runner"
+command="/opt/opp2cf/runner.sh"
+command_background=yes
+pidfile="/run/opp2cf.pid"
+output_log="/var/lib/opp2cf/opp2cf.log"
+error_log="$output_log"
+directory="/var/lib/opp2cf"
+umask 077
+start_pre() {
+    [ ! -e /var/lib/opp2cf/paused ]
+}
+depend() {
+    need net
+    after nftables
+}
+stop_post() {
+    /opt/opp2cf/runner.sh clean
+}

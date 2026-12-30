@@ -1,0 +1,65 @@
+name: Linux checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck jq unzip nftables
+      - name: Lint and render
+        run: |
+          shellcheck -x -P . ./*.sh lib/*.sh tests/*.sh
+          shellcheck -s sh templates/*.openrc
+          bash install.sh --check
+          bash tests/run.sh
+      - name: Verify unit files and manager lifecycle on disposable VM
+        run: |
+          sudo bash install.sh --update
+          sudo bash install.sh
+          sudo install -m644 templates/opp2cf.systemd /etc/systemd/system/opp2cf.service
+          sudo install -m644 templates/opp2cf-watch.systemd /etc/systemd/system/opp2cf-watch.service
+          sudo systemctl daemon-reload
+          sudo systemd-analyze verify /etc/systemd/system/opp2cf{,-watch}.service
+          printf 'YES\n' | sudo /usr/local/bin/opp2cf 21
+          test ! -e /opt/opp2cf
+          test ! -e /var/lib/opp2cf
+      - name: Upstream local WSS smoke test on manual run
+        if: github.event_name == 'workflow_dispatch'
+        run: sudo env CI=true SMOKE_SERVER=1 bash tests/run.sh
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:12, debian:13, rockylinux:9, alpine:3.22, archlinux:base]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test userspace with no init or TUN
+        run: |
+          docker run --rm -v "$PWD:/source:ro" -w /source "${{ matrix.image }}" sh -ec '
+            if command -v apk >/dev/null; then
+              apk add --no-cache bash
+              export NO_EXEC=1
+            elif command -v pacman >/dev/null; then
+              pacman -Syu --noconfirm
+              pacman -S --needed --noconfirm jq curl unzip openssl ca-certificates python iproute2 nftables util-linux coreutils
+            fi
+            if ! command -v pacman >/dev/null; then bash install.sh --deps; fi
+            bash install.sh --check
+            bash tests/run.sh
+          '

@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+# shellcheck disable=SC2034 # openrc-run reads the following service variables.
+description="OpenPPP2 CF watch"
+command="/opt/opp2cf/watch.sh"
+command_background=yes
+pidfile="/run/opp2cf-watch.pid"
+output_log="/var/lib/opp2cf/opp2cf-watch.log"
+error_log="$output_log"
+directory="/var/lib/opp2cf"
+umask 077
+depend() {
+    need net
+    after nftables
+}
